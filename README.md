@@ -22,10 +22,16 @@ project becomes a repository tens of gigabytes larger than it should be, and the
 is rewriting history. This script exists so that ordering is never left to memory.
 
 The second trap is quieter. Both `.gitattributes` and `.gitignore` are line-oriented: one
-rule per line. Paste them from a web page that mangles whitespace and they collapse onto a
-single line — still *valid*, but matching nothing at all. The files look present and do
-absolutely nothing, and you find out weeks later. Generating them from a script sidesteps
-the copy-paste entirely.
+rule per line. Copy them from a web page and the line breaks can arrive in the wrong places —
+long lines soft-wrap on screen, and the copy captures those wrap points as real newlines.
+The result is still a *valid* file that matches nothing at all. It looks present and does
+absolutely nothing, and you find out weeks later. Generating the files from a script
+sidesteps the copy-paste entirely.
+
+The manual version of this setup, with the reasoning behind each step, is written up here:
+[Setting Up an Unreal Engine Project for Version Control (Git + LFS)](https://wpguru.co.uk/2026/08/unreal-engine-version-control-git-lfs/).
+That article is what this script automates — including the note on Perforce, Diversion and
+Epic's Lore for when a team gets involved.
 
 ## What it does
 
