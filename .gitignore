@@ -1,0 +1,7 @@
+# Backups the script itself creates when run with -Force
+*.bak
+
+# OS cruft
+.DS_Store
+Thumbs.db
+desktop.ini
