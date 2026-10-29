@@ -7,6 +7,15 @@ cd "D:\My UE Project"
 .\Init-UEGit.ps1
 ```
 
+On macOS or Linux:
+
+```bash
+cd "/Users/me/My UE Project"
+/path/to/init-uegit.sh
+```
+
+Not sure yet? Add `-DryRun` (or `--dry-run`) to preview everything without writing a thing.
+
 That's it. The script writes a correct `.gitattributes` and `.gitignore`, initialises the
 repository, enables Git LFS, and makes a rules-only first commit. Then it verifies its own
 work and tells you what to do next.
@@ -36,30 +45,63 @@ Epic's Lore for when a team gets involved.
 ## What it does
 
 1. Checks Git and Git LFS are installed, and that you're in a UE project root
-2. Writes `.gitattributes` — LFS rules for `.uasset`, `.umap`, `.fbx`, textures, audio, archives
-3. Writes `.gitignore` — excludes `Binaries/`, `Build/`, `DerivedDataCache/`, `Intermediate/`, `Saved/`, IDE files and OS cruft
-4. Runs `git init` and `git lfs install --local`
-5. Commits **only** those two files
-6. Verifies: checks sample assets actually route to LFS, and counts what's excluded
+2. Checks for the quiet traps (see below): cloud-synced folders, folder names starting
+   with `!` or `#`, and leftover `.git` folders
+3. Writes `.gitattributes` — LFS rules for `.uasset`, `.umap`, `.fbx`, textures, audio, archives
+4. Writes `.gitignore` — excludes `Binaries/`, `Build/`, `DerivedDataCache/`, `Intermediate/`, `Saved/`, IDE files and OS cruft
+5. Runs `git init` and `git lfs install --local`
+6. Commits **only** those two files
+7. Verifies: checks sample assets actually route to LFS, and counts what's excluded
 
 After that, `git add .` is safe.
 
 ## Options
 
-| Flag | Effect |
-|---|---|
-| `-Path <dir>` | Target a different folder (default: current directory) |
-| `-RulesOnly` | Write the two rule files and stop — no `git init`, no commit |
-| `-Force` | Overwrite existing rule files (timestamped `.bak` backups are kept) |
+| PowerShell | macOS / Linux | Effect |
+|---|---|---|
+| `-Path <dir>` | `--path <dir>` | Target a different folder (default: current directory) |
+| `-RulesOnly` | `--rules-only` | Write the two rule files and stop — no `git init`, no commit |
+| `-Force` | `--force` | Overwrite existing rule files (timestamped `.bak` backups are kept) |
+| `-DryRun` | `--dry-run` | Preview only — see below. Nothing is written |
 
 Re-running is safe. Existing rule files are left alone unless you pass `-Force`, and an
 existing repository's history is never touched.
 
+### Dry run
+
+A dry run makes the same checks, says what it *would* write, then scans the project:
+
+- each top-level folder's size, file count, and whether Git would track or ignore it
+- large folders that would be tracked but aren't standard UE folders (plates, renders,
+  reference footage...), so you can exclude them **before** they go into history
+- on Windows, files that are online-only cloud placeholders — `git add .` would download
+  every one of them
+- the total that would be tracked against the free space on the drive
+
+Big projects take a minute or so to scan.
+
 ## Requirements
 
-- Windows PowerShell 5.1 or PowerShell 7+
+- **Windows:** Windows PowerShell 5.1 or PowerShell 7+ (`Init-UEGit.ps1`)
+- **macOS / Linux:** bash (`init-uegit.sh`). On Linux, the Dropbox tip uses the `attr` package
 - [Git](https://git-scm.com/)
 - [Git LFS](https://git-lfs.com/)
+
+## Two quiet traps the script now checks for
+
+**Projects inside Dropbox, OneDrive, iCloud or Google Drive.** The sync client will try to
+upload `.git` too, which is as big as the project, and syncing a live repository is a
+known way to corrupt it. Dropbox can be told to ignore a folder: the script prints the
+exact command (`Set-Content ... -Stream com.dropbox.ignored` on Windows, `xattr` on macOS,
+`attr` on Linux) to run before `git add .`. Your project files keep syncing as normal;
+the history just stays on that machine. The other services have no simple per-folder
+exclude, so the script suggests moving the project or pausing sync.
+
+**Folder names that start with `!` or `#`.** In `.gitignore`, a line starting with `!`
+means *un-ignore*, and one starting with `#` is a comment. So `!PLATES/` silently matches
+nothing. Write `\!PLATES/` instead. To test any rule:
+`git check-ignore -v -- "!PLATES/some/file.exr"` prints the matching rule, or nothing if
+the file is still tracked.
 
 ## Things worth knowing before you commit 90 GB
 
@@ -79,13 +121,14 @@ None of this applies to a local-only repository.
 
 ## Customising the rules
 
-The two files are single-quoted here-strings near the top of the script. Edit them there
-rather than editing the generated files — otherwise your changes vanish on the next project.
+The two files are single-quoted here-strings near the top of `Init-UEGit.ps1`, and quoted
+heredocs in `init-uegit.sh`. Edit them there rather than editing the generated files —
+otherwise your changes vanish on the next project. Keep the two scripts' rules identical.
 
 ## Not yet done
 
-- macOS / Linux equivalent
-- Optional `-DryRun` to preview without writing
+- The macOS / Linux script has been tested under Git Bash on Windows, not yet on a real
+  Mac or Linux machine
 
 ## Licence
 

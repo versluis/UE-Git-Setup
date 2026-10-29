@@ -17,19 +17,27 @@
 .PARAMETER Force
     Overwrite existing .gitattributes / .gitignore (backups are still made).
 
+.PARAMETER DryRun
+    Preview only: run the checks, show what would be written, how big each folder
+    is and whether Git would track it, and the free space. Nothing is written.
+
 .EXAMPLE
     cd "D:\My UE Project"
     C:\Users\versluis\Scripts\Init-UEGit.ps1
 
 .EXAMPLE
     C:\Users\versluis\Scripts\Init-UEGit.ps1 -Path "D:\My UE Project" -RulesOnly
+
+.EXAMPLE
+    C:\Users\versluis\Scripts\Init-UEGit.ps1 -DryRun
 #>
 
 [CmdletBinding()]
 param(
     [string]$Path = (Get-Location).Path,
     [switch]$RulesOnly,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -187,6 +195,159 @@ desktop.ini
 *.stackdump
 '@
 
+# --- Preflight checks ------------------------------------------------------
+# The quick checks run every time. -DryRun adds a size scan, then stops
+# before anything is written.
+
+$existingIgnore  = Join-Path $Path '.gitignore'
+$effectiveIgnore = if ((Test-Path -LiteralPath $existingIgnore) -and -not $Force) {
+    [System.IO.File]::ReadAllText($existingIgnore)
+} else { $gitignore }
+
+function Get-CloudFolder {
+    # A best guess from the folder names in the path, e.g. "WP Guru Dropbox"
+    # or "OneDrive - Company".
+    foreach ($part in ($Path -split '[\\/]')) {
+        if ($part -like '*Dropbox*')              { return 'Dropbox' }
+        if ($part -like 'OneDrive*')              { return 'OneDrive' }
+        if ($part -eq 'iCloudDrive')              { return 'iCloud Drive' }
+        if ($part -in 'Google Drive', 'My Drive') { return 'Google Drive' }
+    }
+}
+
+function Test-DropboxIgnored {
+    $gitDir = Join-Path $Path '.git'
+    if (-not (Test-Path -LiteralPath $gitDir)) { return $false }
+    try {
+        $flag = Get-Content -LiteralPath $gitDir -Stream com.dropbox.ignored -ErrorAction Stop
+        return ("$flag".Trim() -eq '1')
+    }
+    catch { return $false }
+}
+
+$cloud          = Get-CloudFolder
+$dropboxCommand = "Set-Content -LiteralPath `"$(Join-Path $Path '.git')`" -Stream com.dropbox.ignored -Value 1"
+
+Push-Location -LiteralPath $Path
+try     { $isRepo = (Invoke-Git rev-parse --git-dir).Ok }
+finally { Pop-Location }
+
+Write-Host ""
+Write-Host "Checking the project" -ForegroundColor Cyan
+$issues = 0
+
+# Folder names starting with ! or # need a backslash in .gitignore: a plain
+# "!PLATES/" means "un-ignore PLATES/" and silently matches nothing.
+$ignoreLines = @($effectiveIgnore -split "`r?`n" | ForEach-Object { $_.Trim() })
+foreach ($d in @(Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Name -match '^[!#]' })) {
+    if ($ignoreLines -contains "\$($d.Name)/" -or $ignoreLines -contains "\$($d.Name)") { continue }
+    Write-Warn "Folder '$($d.Name)' starts with '$($d.Name[0])' - to ignore it, write \$($d.Name)/ in .gitignore"
+    $issues++
+}
+foreach ($line in @($effectiveIgnore -split "`r?`n" | Where-Object { $_.StartsWith('!') })) {
+    Write-Warn ".gitignore line '$line' UN-ignores a path - if it's a folder name, escape it as \$line"
+    $issues++
+}
+
+if ($cloud -eq 'Dropbox') {
+    if (Test-DropboxIgnored) { Write-Ok "Dropbox already ignores .git" }
+    else {
+        Write-Warn "Project is inside Dropbox: it would sync .git too (as big as the project) and can corrupt it"
+        Write-Step "     After this script and before 'git add .', run:"
+        Write-Step "     $dropboxCommand"
+        $issues++
+    }
+}
+elseif ($cloud) {
+    Write-Warn "Project looks like it's inside $cloud, which has no simple way to exclude .git -"
+    Write-Step "     consider moving it out of the synced folder, or pausing sync while using Git"
+    $issues++
+}
+
+if ((Test-Path -LiteralPath (Join-Path $Path '.git')) -and -not $isRepo) {
+    Write-Warn "A .git folder exists but isn't a working repository (a leftover?) - git init will reuse it"
+    $issues++
+}
+if ($issues -eq 0) { Write-Ok "Nothing unusual found" }
+
+# --- Dry run ---------------------------------------------------------------
+
+if ($DryRun) {
+    Write-Host ""
+    Write-Host "Dry run - nothing will be written" -ForegroundColor Cyan
+
+    foreach ($name in '.gitattributes', '.gitignore') {
+        if (-not (Test-Path -LiteralPath (Join-Path $Path $name))) { Write-Step "Would write $name" }
+        elseif ($Force) { Write-Step "Would replace $name (a backup is kept)" }
+        else            { Write-Step "Would keep the existing $name" }
+    }
+    if ($RulesOnly)  { Write-Step "Would stop there (-RulesOnly) - no git init, no commit" }
+    elseif ($isRepo) { Write-Step "Already a Git repository - its history would be left alone" }
+    else             { Write-Step "Would run git init, enable LFS and commit only the two rule files" }
+
+    Write-Host ""
+    Write-Host "Folder sizes (this can take a minute on a big project)" -ForegroundColor Cyan
+
+    # Only simple "Name/" lines are understood - enough to preview top-level folders.
+    $ignoreNames = foreach ($line in ($effectiveIgnore -split "`r?`n")) {
+        $l = $line.Trim()
+        if ($l -eq '' -or $l -match '^[#!]') { continue }
+        $l = $l.TrimStart('\').Trim('/')
+        if ($l -notmatch '/') { $l }
+    }
+
+    $standard     = 'Content', 'Config', 'Source', 'Plugins', 'Platforms'
+    $trackedBytes = 0L
+    $onlineOnly   = 0
+    $rows = foreach ($dir in @(Get-ChildItem -LiteralPath $Path -Directory -Force |
+                               Where-Object { $_.Name -ne '.git' })) {
+        $files   = @(Get-ChildItem -LiteralPath $dir.FullName -File -Recurse -Force -ErrorAction SilentlyContinue)
+        $bytes   = [int64]($files | Measure-Object Length -Sum).Sum
+        $ignored = @($ignoreNames | Where-Object { $dir.Name -like $_ }).Count -gt 0
+        if (-not $ignored) {
+            $trackedBytes += $bytes
+            # Cloud placeholders: Offline, RecallOnOpen or RecallOnDataAccess
+            $onlineOnly += @($files | Where-Object { ([int64]$_.Attributes -band 0x441000) -ne 0 }).Count
+        }
+        [pscustomobject]@{
+            Folder = $dir.Name
+            GB     = [math]::Round($bytes / 1GB, 2)
+            Files  = $files.Count
+            Git    = if ($ignored) { 'ignored' }
+                     elseif ($bytes -ge 1GB -and $dir.Name -notin $standard) { 'TRACKED - check' }
+                     else { 'tracked' }
+        }
+    }
+    $trackedBytes += [int64](Get-ChildItem -LiteralPath $Path -File -Force | Measure-Object Length -Sum).Sum
+    Write-Host ($rows | Sort-Object GB -Descending | Format-Table -AutoSize | Out-String).TrimEnd()
+    Write-Host ""
+
+    foreach ($r in @($rows | Where-Object { $_.Git -eq 'TRACKED - check' })) {
+        Write-Warn "'$($r.Folder)' ($($r.GB) GB) would be tracked - if it's footage, renders or reference, add it to .gitignore"
+    }
+    if ($onlineOnly -gt 0) {
+        Write-Warn "$onlineOnly file(s) are online-only cloud placeholders - 'git add .' will download every one"
+    }
+
+    try {
+        $drive = New-Object System.IO.DriveInfo ([System.IO.Path]::GetPathRoot($Path))
+        $free  = $drive.AvailableFreeSpace
+        Write-Step ("Would be tracked: {0:N1} GB    Free on {1} {2:N1} GB" -f ($trackedBytes / 1GB), $drive.Name, ($free / 1GB))
+        if ($free -lt $trackedBytes * 1.1) {
+            Write-Fail ("Not enough room - the repo needs roughly another {0:N1} GB" -f ($trackedBytes / 1GB))
+        } else {
+            Write-Ok "Enough free space (the repo roughly doubles the tracked size)"
+        }
+    }
+    catch { Write-Step "Couldn't read the free space for this drive." }
+
+    Write-Host ""
+    Write-Ok "Dry run complete - nothing was written."
+    Write-Host ""
+    exit 0
+}
+
 # --- Write the files -------------------------------------------------------
 
 function Write-RuleFile {
@@ -300,6 +461,10 @@ finally {
 
 Write-Host ""
 Write-Host "Next steps" -ForegroundColor Cyan
+if ($cloud -eq 'Dropbox' -and -not (Test-DropboxIgnored)) {
+    Write-Step "0. Stop Dropbox syncing .git first:"
+    Write-Step "   $dropboxCommand"
+}
 Write-Step "1. Stage the project:  git add ."
 Write-Step "   Expect this to take a while - LFS copies every asset into .git/lfs."
 Write-Step "2. Commit:             git commit -m `"Initial project import`""
