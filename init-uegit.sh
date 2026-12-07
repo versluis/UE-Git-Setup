@@ -148,6 +148,10 @@ DerivedDataCache/
 Intermediate/
 Saved/
 
+# --- ...except plugin binaries: marketplace plugins ship precompiled DLLs that
+# can't be rebuilt, so keep them to be able to revert an engine/plugin upgrade ---
+!Plugins/*/Binaries/
+
 # --- IDE / build system ---
 .vs/
 .vscode/
@@ -223,8 +227,11 @@ for d in "$path"/'!'* "$path"/'#'*; do
     warn "Folder '$n' starts with '${n:0:1}' - to ignore it, write \\$n/ in .gitignore"
     issues=$((issues + 1))
 done
+# Only flag lines that look like a single folder name ("!PLATES/"). A path with
+# a slash inside, like "!Plugins/*/Binaries/", is a deliberate exception.
 while IFS= read -r line; do
     case "$line" in
+        '!'*/?*) ;;   # a slash with something after it: a path, not a folder name
         '!'*) warn ".gitignore line '$line' UN-ignores a path - if it's a folder name, escape it as \\$line"
               issues=$((issues + 1)) ;;
     esac

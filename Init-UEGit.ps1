@@ -171,6 +171,10 @@ DerivedDataCache/
 Intermediate/
 Saved/
 
+# --- ...except plugin binaries: marketplace plugins ship precompiled DLLs that
+# can't be rebuilt, so keep them to be able to revert an engine/plugin upgrade ---
+!Plugins/*/Binaries/
+
 # --- IDE / build system ---
 .vs/
 .vscode/
@@ -245,7 +249,9 @@ foreach ($d in @(Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction
     Write-Warn "Folder '$($d.Name)' starts with '$($d.Name[0])' - to ignore it, write \$($d.Name)/ in .gitignore"
     $issues++
 }
-foreach ($line in @($effectiveIgnore -split "`r?`n" | Where-Object { $_.StartsWith('!') })) {
+# Only flag lines that look like a single folder name ("!PLATES/"). A path with
+# a slash inside, like "!Plugins/*/Binaries/", is a deliberate exception.
+foreach ($line in @($effectiveIgnore -split "`r?`n" | Where-Object { $_ -match '^![^/]+/?$' })) {
     Write-Warn ".gitignore line '$line' UN-ignores a path - if it's a folder name, escape it as \$line"
     $issues++
 }
@@ -327,7 +333,9 @@ if ($DryRun) {
         Write-Warn "'$($r.Folder)' ($($r.GB) GB) would be tracked - if it's footage, renders or reference, add it to .gitignore"
     }
     if ($onlineOnly -gt 0) {
-        Write-Warn "$onlineOnly file(s) are online-only cloud placeholders - 'git add .' will download every one"
+        Write-Warn "$onlineOnly file(s) are online-only cloud placeholders"
+        Write-Step "     'git add .' can't read them while the sync app is quit, and downloads them one by one"
+        Write-Step "     while it runs. Make the project available offline, let it finish syncing, then add."
     }
 
     try {

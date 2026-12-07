@@ -48,7 +48,8 @@ Epic's Lore for when a team gets involved.
 2. Checks for the quiet traps (see below): cloud-synced folders, folder names starting
    with `!` or `#`, and leftover `.git` folders
 3. Writes `.gitattributes` — LFS rules for `.uasset`, `.umap`, `.fbx`, textures, audio, archives
-4. Writes `.gitignore` — excludes `Binaries/`, `Build/`, `DerivedDataCache/`, `Intermediate/`, `Saved/`, IDE files and OS cruft
+4. Writes `.gitignore` — excludes `Binaries/`, `Build/`, `DerivedDataCache/`, `Intermediate/`, `Saved/`, IDE files and OS cruft,
+   but keeps plugin binaries (`Plugins/*/Binaries/`, see below)
 5. Runs `git init` and `git lfs install --local`
 6. Commits **only** those two files
 7. Verifies: checks sample assets actually route to LFS, and counts what's excluded
@@ -74,8 +75,10 @@ A dry run makes the same checks, says what it *would* write, then scans the proj
 - each top-level folder's size, file count, and whether Git would track or ignore it
 - large folders that would be tracked but aren't standard UE folders (plates, renders,
   reference footage...), so you can exclude them **before** they go into history
-- on Windows, files that are online-only cloud placeholders — `git add .` would download
-  every one of them
+- on Windows, files that are online-only cloud placeholders. Make the project available
+  offline and let it finish syncing before `git add .`: with the sync app quit (which you
+  want for a big add), Git can't read placeholders at all and stops with
+  `Function not implemented`
 - the total that would be tracked against the free space on the drive
 
 Big projects take a minute or so to scan.
@@ -102,6 +105,16 @@ means *un-ignore*, and one starting with `#` is a comment. So `!PLATES/` silentl
 nothing. Write `\!PLATES/` instead. To test any rule:
 `git check-ignore -v -- "!PLATES/some/file.exr"` prints the matching rule, or nothing if
 the file is still tracked.
+
+## Why plugin binaries are kept
+
+Most `Binaries/` folders are rebuilt by Unreal and don't belong in Git. Plugins are the
+exception: marketplace and vendor plugins (Reallusion's, for example) ship precompiled DLLs
+for one engine version, and there's usually no source to rebuild them from. If those were
+ignored, reverting after an engine or plugin upgrade would restore the plugin's assets but
+not its old DLLs, and Unreal would refuse to load it. So the `.gitignore` re-includes
+`Plugins/*/Binaries/` (the DLLs go to LFS), which costs a few hundred MB on a typical project.
+The project's own `Binaries/` and every plugin's `Intermediate/` folder stay excluded.
 
 ## Things worth knowing before you commit 90 GB
 
