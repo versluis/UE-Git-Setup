@@ -106,6 +106,18 @@ nothing. Write `\!PLATES/` instead. To test any rule:
 `git check-ignore -v -- "!PLATES/some/file.exr"` prints the matching rule, or nothing if
 the file is still tracked.
 
+## Why the LFS rules look like `*.[fF][bB][xX]`
+
+Exporters don't agree on capitals: some write `.fbx`, others `.Fbx` or `.FBX`. Git only
+treats those as the same where `core.ignorecase` is on. It's off on case-sensitive drives,
+and it's also missing on Windows when `git init` runs over a leftover `.git` folder. A plain
+`*.fbx` rule then skips the capitalised files, and they go into history as raw binaries.
+So the rules spell out both cases, and the script turns the setting on if a leftover
+`.git` folder made Git skip it.
+
+**Already set up a project with an older version?** Run `git lfs fsck --pointers HEAD`. It lists
+any files that should be in LFS but aren't.
+
 ## Why plugin binaries are kept
 
 Most `Binaries/` folders are rebuilt by Unreal and don't belong in Git. Plugins are the

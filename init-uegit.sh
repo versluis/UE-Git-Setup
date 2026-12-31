@@ -87,46 +87,49 @@ gitattributes="$(cat <<'EOF'
 # Normalise line endings for text files
 * text=auto
 
+# The LFS rules spell out both cases, so .FBX and .Fbx match as well as .fbx.
+# Git only ignores case where core.ignorecase is on, which is not everywhere.
+
 # --- Unreal Engine binary assets (Git LFS) ---
-*.uasset filter=lfs diff=lfs merge=lfs -text
-*.umap   filter=lfs diff=lfs merge=lfs -text
-*.udk    filter=lfs diff=lfs merge=lfs -text
-*.upk    filter=lfs diff=lfs merge=lfs -text
+*.[uU][aA][sS][sS][eE][tT] filter=lfs diff=lfs merge=lfs -text
+*.[uU][mM][aA][pP]         filter=lfs diff=lfs merge=lfs -text
+*.[uU][dD][kK]             filter=lfs diff=lfs merge=lfs -text
+*.[uU][pP][kK]             filter=lfs diff=lfs merge=lfs -text
 
 # --- Source art / meshes ---
-*.fbx    filter=lfs diff=lfs merge=lfs -text
-*.obj    filter=lfs diff=lfs merge=lfs -text
-*.blend  filter=lfs diff=lfs merge=lfs -text
-*.psd    filter=lfs diff=lfs merge=lfs -text
+*.[fF][bB][xX]             filter=lfs diff=lfs merge=lfs -text
+*.[oO][bB][jJ]             filter=lfs diff=lfs merge=lfs -text
+*.[bB][lL][eE][nN][dD]     filter=lfs diff=lfs merge=lfs -text
+*.[pP][sS][dD]             filter=lfs diff=lfs merge=lfs -text
 
 # --- Textures / images ---
-*.png    filter=lfs diff=lfs merge=lfs -text
-*.jpg    filter=lfs diff=lfs merge=lfs -text
-*.jpeg   filter=lfs diff=lfs merge=lfs -text
-*.tga    filter=lfs diff=lfs merge=lfs -text
-*.bmp    filter=lfs diff=lfs merge=lfs -text
-*.tif    filter=lfs diff=lfs merge=lfs -text
-*.tiff   filter=lfs diff=lfs merge=lfs -text
-*.exr    filter=lfs diff=lfs merge=lfs -text
-*.hdr    filter=lfs diff=lfs merge=lfs -text
+*.[pP][nN][gG]             filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][gG]             filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][eE][gG]         filter=lfs diff=lfs merge=lfs -text
+*.[tT][gG][aA]             filter=lfs diff=lfs merge=lfs -text
+*.[bB][mM][pP]             filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF]             filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF][fF]         filter=lfs diff=lfs merge=lfs -text
+*.[eE][xX][rR]             filter=lfs diff=lfs merge=lfs -text
+*.[hH][dD][rR]             filter=lfs diff=lfs merge=lfs -text
 
 # --- Audio / video ---
-*.wav    filter=lfs diff=lfs merge=lfs -text
-*.mp3    filter=lfs diff=lfs merge=lfs -text
-*.ogg    filter=lfs diff=lfs merge=lfs -text
-*.aif    filter=lfs diff=lfs merge=lfs -text
-*.aiff   filter=lfs diff=lfs merge=lfs -text
-*.mp4    filter=lfs diff=lfs merge=lfs -text
-*.mov    filter=lfs diff=lfs merge=lfs -text
+*.[wW][aA][vV]             filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]3                filter=lfs diff=lfs merge=lfs -text
+*.[oO][gG][gG]             filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF]             filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF][fF]         filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]4                filter=lfs diff=lfs merge=lfs -text
+*.[mM][oO][vV]             filter=lfs diff=lfs merge=lfs -text
 
 # --- Archives / binaries ---
-*.zip    filter=lfs diff=lfs merge=lfs -text
-*.7z     filter=lfs diff=lfs merge=lfs -text
-*.dll    filter=lfs diff=lfs merge=lfs -text
-*.lib    filter=lfs diff=lfs merge=lfs -text
-*.pdb    filter=lfs diff=lfs merge=lfs -text
-*.dylib  filter=lfs diff=lfs merge=lfs -text
-*.so     filter=lfs diff=lfs merge=lfs -text
+*.[zZ][iI][pP]             filter=lfs diff=lfs merge=lfs -text
+*.7[zZ]                    filter=lfs diff=lfs merge=lfs -text
+*.[dD][lL][lL]             filter=lfs diff=lfs merge=lfs -text
+*.[lL][iI][bB]             filter=lfs diff=lfs merge=lfs -text
+*.[pP][dD][bB]             filter=lfs diff=lfs merge=lfs -text
+*.[dD][yY][lL][iI][bB]     filter=lfs diff=lfs merge=lfs -text
+*.[sS][oO]                 filter=lfs diff=lfs merge=lfs -text
 
 # --- Text files Unreal owns: keep them diffable ---
 *.uproject text
@@ -390,6 +393,13 @@ else
     out="$(git init --quiet 2>&1)" || { fail "git init failed: $out"; exit 1; }
     ok "Initialised empty repository"
 
+    # A leftover .git/HEAD makes git init think it's re-initialising, so it
+    # skips detecting a case-insensitive drive. Do that check here instead.
+    if ! git config --local core.ignorecase >/dev/null && [ -e .git/CoNfIg ]; then
+        out="$(git config --local core.ignorecase true 2>&1)" || { fail "git config failed: $out"; exit 1; }
+        ok "Set core.ignorecase (skipped by git init because of the leftover .git folder)"
+    fi
+
     out="$(git lfs install --local 2>&1)" || { fail "git lfs install failed: $out"; exit 1; }
     ok "Enabled Git LFS for this repository"
 
@@ -423,6 +433,14 @@ for ext in uasset umap fbx; do
     checked=$((checked + 1))
 done
 [ "$checked" -gt 0 ] || step "No sample assets found to verify against."
+
+# check-attr works on names alone, so this file doesn't need to exist.
+result="$(git check-attr filter -- case-check.FBX | sed 's/.*filter: //')"
+if [ "$result" = "lfs" ]; then
+    ok "Capitalised extensions (.FBX) route to LFS too"
+else
+    fail "Capitalised extensions (.FBX) route to '$result' - update .gitattributes before adding assets"
+fi
 
 ignored="$(git status --porcelain --ignored=matching | grep -c '^!!' || true)"
 ok "$ignored path(s) correctly excluded by .gitignore"
